@@ -303,26 +303,103 @@
 @if (partialTarget) {
   <div class="fixed inset-0 z-50 flex items-center justify-center p-4 anim-fade" (click)="closePartial()">
     <div class="absolute inset-0 bg-ink/40 backdrop-blur-sm"></div>
-    <div class="relative z-10 w-full max-w-sm rounded-2xl bg-white shadow-pop p-6 anim-pop" (click)="$event.stopPropagation()">
+    <div class="relative z-10 w-full max-w-md rounded-2xl bg-white shadow-pop p-6 anim-pop max-h-[92vh] overflow-y-auto" (click)="$event.stopPropagation()">
       <div class="grid h-12 w-12 place-items-center rounded-xl bg-[#ECFDF5] text-[#16A34A] mx-auto mb-4">
         <app-icon name="money" cls="h-6 w-6" />
       </div>
       <h3 class="text-center font-bold text-ink text-lg">{{ 'profile.partialPayment' | transloco }}</h3>
       <p class="text-center text-sm text-ink-muted mt-1">{{ installmentLabel(partialTarget) }} · {{ fmt(partialTarget.amount) }} {{ 'common.sar' | transloco }}</p>
 
-      <label class="block mt-5">
-        <span class="text-xs font-semibold text-ink-muted">{{ 'profile.totalPaidOfInstallment' | transloco }} ({{ 'common.sar' | transloco }})</span>
-        <input type="number" [(ngModel)]="partialAmount" (keyup.enter)="savePartial()" dir="ltr" min="0" [max]="partialTarget.amount"
-          [disabled]="savingPartial"
+      <!-- Paid so far -->
+      <div class="mt-5 grid grid-cols-2 gap-2 text-center">
+        <div class="rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] px-3 py-2">
+          <p class="text-[11px] text-[#15803D]">{{ 'profile.paidSoFar' | transloco }}</p>
+          <p class="text-sm font-bold tnum text-[#15803D]">{{ fmt(paidAmountOf(partialTarget)) }}</p>
+        </div>
+        <div class="rounded-xl bg-[#FEF2F2] border border-[#FCA5A5] px-3 py-2">
+          <p class="text-[11px] text-[#DC2626]">{{ 'detail.remaining' | transloco }}</p>
+          <p class="text-sm font-bold tnum text-[#DC2626]">{{ fmt(remainingOf(partialTarget)) }}</p>
+        </div>
+      </div>
+
+      <!-- Receipts history -->
+      @let history = receiptsFor(partialTarget);
+      @let opening = openingBalance(partialTarget);
+      @if (history.length || opening > 0) {
+        <div class="mt-4">
+          <p class="text-xs font-semibold text-ink-muted mb-1.5">{{ 'profile.receiptsHistory' | transloco }}</p>
+          <ul class="max-h-44 overflow-y-auto divide-y divide-line rounded-xl border border-line text-xs">
+            @if (opening > 0) {
+              <li class="flex items-center justify-between gap-2 px-3 py-2">
+                <span class="text-ink-muted">{{ 'profile.openingBalance' | transloco }}</span>
+                <span class="font-bold tnum text-[#16A34A]">{{ fmt(opening) }} {{ 'common.sar' | transloco }}</span>
+              </li>
+            }
+            @for (r of history; track r.id) {
+              <li class="flex items-center justify-between gap-2 px-3 py-2">
+                <div class="min-w-0">
+                  <p class="tnum text-ink-muted">{{ formatDateTime(r.created_at) }}</p>
+                  @if (r.kind === 'correction') { <p class="text-[10px] text-[#D97706] font-semibold">{{ 'profile.correction' | transloco }}</p> }
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="font-bold tnum" [ngClass]="r.amount < 0 ? 'text-[#DC2626]' : 'text-[#16A34A]'" dir="ltr">{{ r.amount > 0 ? '+' : '' }}{{ fmt(r.amount) }}</span>
+                  @if (auth.canManagePayments) {
+                    <button type="button" (click)="deleteReceipt(r)" [disabled]="!!deletingReceiptId" [title]="'profile.delete' | transloco"
+                      class="grid h-6 w-6 place-items-center rounded-md text-ink-faint hover:bg-[#FEF2F2] hover:text-[#DC2626] transition cursor-pointer disabled:opacity-50">
+                      @if (deletingReceiptId === r.id) { <span class="h-3 w-3 rounded-full border-2 border-current border-t-transparent animate-spin"></span> }
+                      @else { <app-icon name="close" cls="h-3 w-3" /> }
+                    </button>
+                  }
+                </div>
+              </li>
+            }
+          </ul>
+        </div>
+      }
+
+      <!-- Mode -->
+      <div class="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-canvas p-1 text-xs font-semibold">
+        <button type="button" (click)="setPartialMode('add')" [disabled]="savingPartial"
+          class="rounded-lg py-1.5 transition cursor-pointer"
+          [ngClass]="partialMode === 'add' ? 'bg-white text-brand-700 shadow-card' : 'text-ink-muted hover:text-ink'">
+          {{ 'profile.modeAdd' | transloco }}
+        </button>
+        <button type="button" (click)="setPartialMode('set')" [disabled]="savingPartial"
+          class="rounded-lg py-1.5 transition cursor-pointer"
+          [ngClass]="partialMode === 'set' ? 'bg-white text-brand-700 shadow-card' : 'text-ink-muted hover:text-ink'">
+          {{ 'profile.modeSet' | transloco }}
+        </button>
+      </div>
+
+      <label class="block mt-4">
+        <span class="text-xs font-semibold text-ink-muted">
+          {{ (partialMode === 'add' ? 'profile.receivedNow' : 'profile.totalPaidOfInstallment') | transloco }} ({{ 'common.sar' | transloco }})
+        </span>
+        <input type="number" [(ngModel)]="partialAmount" (keyup.enter)="savePartial()" dir="ltr" min="0"
+          [max]="partialMode === 'add' ? remainingOf(partialTarget) : partialTarget.amount"
+          [disabled]="savingPartial" autofocus
           class="mt-1.5 w-full rounded-xl border border-line bg-canvas px-3 py-2.5 text-sm text-ink focus:outline-none focus:border-brand focus:bg-white transition disabled:opacity-50" />
       </label>
-      <p class="text-xs mt-2 tnum" [class.text-[#DC2626]]="partialRemaining < 0" [class.text-ink-muted]="partialRemaining >= 0">
-        @if (partialRemaining < 0) {
-          {{ 'profile.exceedsInstallment' | transloco }}
-        } @else {
-          {{ 'detail.remaining' | transloco }}: {{ fmt(partialRemaining) }} {{ 'common.sar' | transloco }}
-        }
-      </p>
+      @if (partialMode === 'add' && remainingOf(partialTarget) > 0) {
+        <button type="button" (click)="partialAmount = '' + remainingOf(partialTarget)" [disabled]="savingPartial"
+          class="mt-1.5 text-[11px] font-semibold text-brand-700 hover:underline cursor-pointer">
+          {{ 'profile.payAllRemaining' | transloco: { amount: fmt(remainingOf(partialTarget)) } }}
+        </button>
+      }
+
+      <!-- Result preview -->
+      @if (partialAmount !== '') {
+        <div class="mt-3 rounded-xl border px-3 py-2.5 text-xs tnum"
+             [ngClass]="partialRemaining < 0 ? 'border-[#FCA5A5] bg-[#FEF2F2] text-[#DC2626]' : partialRemaining === 0 ? 'border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]' : 'border-line bg-canvas text-ink'">
+          @if (partialRemaining < 0) {
+            {{ 'profile.exceedsInstallment' | transloco }}
+          } @else {
+            <div class="flex justify-between"><span>{{ 'profile.totalAfter' | transloco }}</span><span class="font-bold">{{ fmt(partialNewTotal) }} {{ 'common.sar' | transloco }}</span></div>
+            <div class="flex justify-between mt-1"><span>{{ 'profile.remainingAfter' | transloco }}</span><span class="font-bold">{{ fmt(partialRemaining) }} {{ 'common.sar' | transloco }}</span></div>
+            @if (partialRemaining === 0) { <p class="mt-1.5 font-semibold">✓ {{ 'profile.willBeFullyPaid' | transloco }}</p> }
+          }
+        </div>
+      }
 
       <div class="flex gap-3 mt-5">
         <button (click)="savePartial()" [disabled]="!partialValid || savingPartial"

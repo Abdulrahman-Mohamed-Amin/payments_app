@@ -427,6 +427,16 @@
     "dueToday": "Due today",
     "allPaid": "All payments completed",
     "clientInfo": "Client details",
-    "overdueCount": "{{count}} overdue"
+    "overdueCount": "{{count}} overdue",
+    "modeAdd": "Add received amount",
+    "modeSet": "Correct total",
+    "receivedNow": "Amount received now",
+    "payAllRemaining": "Pay full remaining ({{amount}})",
+    "totalAfter": "Total paid after saving",
+    "remainingAfter": "Remaining after saving",
+    "willBeFullyPaid": "This installment will be marked fully paid",
+    "receiptsHistory": "Amounts received",
+    "openingBalance": "Previously paid",
+    "correction": "Correction"
   }
 }

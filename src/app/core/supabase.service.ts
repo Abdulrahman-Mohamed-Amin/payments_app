@@ -44,6 +44,15 @@ export interface PaymentNote {
   updated_at: string | null;
 }
 
+export interface PaymentReceipt {
+  id: string;
+  payment_id: string;
+  /** المبلغ المستلم — سالب عند تصحيح الإجمالي بالنقص */
+  amount: number;
+  kind: 'receipt' | 'correction';
+  created_at: string;
+}
+
 const INSTALL_LABELS = [
   'الدفعة الأولى', 'الدفعة الثانية', 'الدفعة الثالثة',
   'الدفعة الرابعة', 'الدفعة الخامسة', 'الدفعة السادسة',
@@ -201,6 +210,31 @@ export class SupabaseService {
     };
     const { error } = await this.db.from('payments').update(updates).eq('id', p.id);
     return error ? null : updates;
+  }
+
+  // ── Payment receipts (سجل المبالغ المستلمة) ─────────────────────────────────
+  async loadPaymentReceipts(paymentIds: string[]): Promise<PaymentReceipt[] | null> {
+    if (!paymentIds.length) return [];
+    const { data, error } = await this.db
+      .from('payment_receipts')
+      .select('*')
+      .in('payment_id', paymentIds)
+      .order('created_at', { ascending: true });
+    return error ? null : (data as PaymentReceipt[]);
+  }
+
+  async addPaymentReceipt(paymentId: string, amount: number, kind: PaymentReceipt['kind']): Promise<PaymentReceipt | null> {
+    const { data, error } = await this.db
+      .from('payment_receipts')
+      .insert({ payment_id: paymentId, amount, kind })
+      .select('*')
+      .single();
+    return error ? null : (data as PaymentReceipt);
+  }
+
+  async deletePaymentReceipt(id: string): Promise<boolean> {
+    const { error } = await this.db.from('payment_receipts').delete().eq('id', id);
+    return !error;
   }
 
   // ── Payment notes ───────────────────────────────────────────────────────────

@@ -427,6 +427,16 @@
     "dueToday": "مستحقة اليوم",
     "allPaid": "تم سداد كل الدفعات",
     "clientInfo": "بيانات العميل",
-    "overdueCount": "{{count}} متأخرة"
+    "overdueCount": "{{count}} متأخرة",
+    "modeAdd": "إضافة مبلغ مستلم",
+    "modeSet": "تصحيح الإجمالي",
+    "receivedNow": "المبلغ المستلم الآن",
+    "payAllRemaining": "سداد كامل المتبقي ({{amount}})",
+    "totalAfter": "إجمالي المدفوع بعد الحفظ",
+    "remainingAfter": "المتبقي بعد الحفظ",
+    "willBeFullyPaid": "الدفعة هتتسجّل مدفوعة بالكامل",
+    "receiptsHistory": "المبالغ المستلمة",
+    "openingBalance": "مبلغ مسدد سابقاً",
+    "correction": "تصحيح"
   }
 }

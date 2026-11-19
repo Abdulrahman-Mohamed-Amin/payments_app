@@ -1,6 +1,7 @@
 import { Injectable, inject, signal, computed, OnDestroy } from '@angular/core';
 import { SupabaseService, ContractWithPayments } from './supabase.service';
 import { RealtimeChannel } from '@supabase/supabase-js';
+import { remainingOf } from './payment-utils';
 
 export interface OverdueItem {
   clientId: string;
@@ -50,7 +51,7 @@ export class PaymentsService implements OnDestroy {
           payment: {
             id: p.id,
             installmentNumber: p.installment_number,
-            amount: p.amount,
+            amount: remainingOf(p), // المتبقي فعلياً بعد أي سداد جزئي
             date: this.formatDate(p.due_date),
           },
         }))

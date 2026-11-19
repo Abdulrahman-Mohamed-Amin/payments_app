@@ -6,7 +6,7 @@ import { Subscription } from 'rxjs';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { IconComponent } from '../../core/icon/icon.component';
-import { SupabaseService, ContractWithPayments, PaymentRow, PaymentNote } from '../../core/supabase.service';
+import { SupabaseService, ContractWithPayments, PaymentRow, PaymentNote, PaymentReceipt } from '../../core/supabase.service';
 import { ToastService } from '../../core/toast.service';
 import { AuthService } from '../../core/auth.service';
 import * as PU from '../../core/payment-utils';
@@ -117,8 +117,10 @@ export class ClientProfileComponent implements OnInit, OnDestroy {
   private async reloadNotes() {
     const c = this.contract();
     if (!c) return;
-    const list = await this.supa.loadPaymentNotes(c.payments.map(p => p.id));
+    const ids = c.payments.map(p => p.id);
+    const [list, receipts] = await Promise.all([this.supa.loadPaymentNotes(ids), this.supa.loadPaymentReceipts(ids)]);
     this.notes.set(list ?? []);
+    this.receipts.set(receipts ?? []);
   }
 
   private subscribeRealtime(id: string) {
@@ -159,29 +161,53 @@ export class ClientProfileComponent implements OnInit, OnDestroy {
 
   // ── Partial payment ─────────────────────────────────────────────────────────
   partialTarget: PaymentRow | null = null;
+  /** add = المبلغ المستلم الآن يُضاف لما سبق · set = تصحيح إجمالي المدفوع يدوياً */
+  partialMode: 'add' | 'set' = 'add';
   partialAmount = '';
   savingPartial = false;
 
   openPartial(p: PaymentRow) {
     if (!this.auth.canManagePayments) return;
     this.partialTarget = p;
-    this.partialAmount = p.paid_amount ? String(p.paid_amount) : '';
+    this.partialMode = 'add';
+    this.partialAmount = '';
   }
   closePartial() { this.partialTarget = null; }
 
-  get partialValid(): boolean {
-    const n = Number(this.partialAmount);
-    return this.partialAmount !== '' && !isNaN(n) && n >= 0 && !!this.partialTarget && n <= this.partialTarget.amount;
+  setPartialMode(mode: 'add' | 'set') {
+    this.partialMode = mode;
+    const p = this.partialTarget;
+    this.partialAmount = mode === 'set' && p && PU.paidAmountOf(p) ? String(PU.paidAmountOf(p)) : '';
+  }
+
+  /** إجمالي المدفوع من الدفعة بعد الحفظ */
+  get partialNewTotal(): number {
+    const p = this.partialTarget;
+    if (!p) return 0;
+    const n = Number(this.partialAmount) || 0;
+    return this.partialMode === 'add' ? PU.paidAmountOf(p) + n : n;
   }
   get partialRemaining(): number {
-    return (this.partialTarget?.amount ?? 0) - (Number(this.partialAmount) || 0);
+    return (this.partialTarget?.amount ?? 0) - this.partialNewTotal;
+  }
+  get partialValid(): boolean {
+    const n = Number(this.partialAmount);
+    if (!this.partialTarget || this.partialAmount === '' || isNaN(n)) return false;
+    return (this.partialMode === 'add' ? n > 0 : n >= 0) && this.partialRemaining >= 0;
   }
 
   async savePartial() {
     const p = this.partialTarget;
     if (!p || !this.partialValid || this.savingPartial) return;
     this.savingPartial = true;
-    const updates = await this.supa.setPaidAmount(p, Math.round(Number(this.partialAmount)));
+    const newTotal = Math.round(this.partialNewTotal);
+    // في وضع الإضافة: المبلغ المستلم · في وضع التصحيح: الفرق عن الإجمالي السابق
+    const delta = newTotal - PU.paidAmountOf(p);
+    const updates = await this.supa.setPaidAmount(p, newTotal);
+    if (updates && delta !== 0) {
+      const receipt = await this.supa.addPaymentReceipt(p.id, delta, this.partialMode === 'add' ? 'receipt' : 'correction');
+      if (receipt) this.receipts.update(list => [...list, receipt]);
+    }
     this.savingPartial = false;
     if (!updates) {
       this.toast.error(this.transloco.translate('detail.genericError'), this.transloco.translate('profile.migrationHint'));
@@ -192,7 +218,39 @@ export class ClientProfileComponent implements OnInit, OnDestroy {
       this.transloco.translate(updates.paid ? 'detail.paymentRegisteredToast' : 'profile.partialSavedToast'),
       this.installmentLabel(p),
     );
-    this.partialTarget = null;
+    // تبقى النافذة مفتوحة ليظهر المبلغ في السجل — وتُغلق لو اكتملت الدفعة
+    if (updates.paid) { this.partialTarget = null; return; }
+    this.partialTarget = this.contract()?.payments.find(x => x.id === p.id) ?? null;
+    this.partialMode = 'add';
+    this.partialAmount = '';
+  }
+
+  // ── Receipts history (سجل المبالغ المستلمة) ─────────────────────────────────
+  receipts = signal<PaymentReceipt[]>([]);
+  deletingReceiptId = '';
+
+  receiptsFor(p: PaymentRow): PaymentReceipt[] { return this.receipts().filter(r => r.payment_id === p.id); }
+
+  /** مبلغ مدفوع قبل تفعيل السجل (غير مسجّل كبنود) — يُعرض كسطر "رصيد سابق" */
+  openingBalance(p: PaymentRow): number {
+    return PU.paidAmountOf(p) - this.receiptsFor(p).reduce((s, r) => s + Number(r.amount), 0);
+  }
+
+  /** حذف مبلغ مسجّل بالخطأ: يُخصم من إجمالي المدفوع ويُحذف من السجل */
+  async deleteReceipt(r: PaymentReceipt) {
+    const p = this.contract()?.payments.find(x => x.id === r.payment_id);
+    if (!p || this.deletingReceiptId || !this.auth.canManagePayments) return;
+    this.deletingReceiptId = r.id;
+    const updates = await this.supa.setPaidAmount(p, Math.max(0, Math.round(PU.paidAmountOf(p) - Number(r.amount))));
+    const ok = updates && await this.supa.deletePaymentReceipt(r.id);
+    this.deletingReceiptId = '';
+    if (!ok || !updates) {
+      this.toast.error(this.transloco.translate('detail.genericError'), this.transloco.translate('detail.changeNotSavedRetry'));
+      return;
+    }
+    this.patchPayment(p.id, updates);
+    this.receipts.update(list => list.filter(x => x.id !== r.id));
+    this.partialTarget = this.contract()?.payments.find(x => x.id === p.id) ?? null;
   }
 
   // ── Notes ───────────────────────────────────────────────────────────────────
