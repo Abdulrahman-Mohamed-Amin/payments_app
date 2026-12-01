@@ -325,6 +325,9 @@ export class ClientProfileComponent implements OnInit, OnDestroy {
   editPhone = '';
   editUnitCode = '';
   editContractDate = '';
+  editUnitPrice = '';
+  /** توزيع فرق السعر على الدفعات غير المسددة */
+  redistribute = true;
   saving = false;
 
   openEdit() {
@@ -335,32 +338,74 @@ export class ClientProfileComponent implements OnInit, OnDestroy {
     this.editPhone = c.fields['phone'] ?? '';
     this.editUnitCode = c.fields['unit_code'] ?? '';
     this.editContractDate = c.contract_date ?? '';
+    this.editUnitPrice = String(c.unit_price ?? '');
+    this.redistribute = true;
     this.editOpen = true;
   }
   cancelEdit() { this.editOpen = false; }
 
+  get newUnitPrice(): number { return Math.round(Number(this.editUnitPrice)); }
+  get priceChanged(): boolean {
+    const c = this.contract();
+    return !!c && this.editUnitPrice !== '' && !isNaN(this.newUnitPrice) && this.newUnitPrice !== c.unit_price;
+  }
+  /** السعر الجديد لا يقل عن إجمالي ما سدده العميل فعلاً */
+  get priceValid(): boolean {
+    return this.editUnitPrice !== '' && !isNaN(this.newUnitPrice) && this.newUnitPrice > 0 && this.newUnitPrice >= this.paidTotal();
+  }
+
+  /** الدفعات غير المسددة بمبالغها الجديدة بعد توزيع فرق السعر عليها بنفس نسبها الحالية.
+   *  null = لا يمكن التوزيع (كل الدفعات مسددة، أو السعر الجديد أقل مما سُدِّد فعلاً). */
+  get redistributionPreview(): { p: PaymentRow; newAmount: number }[] | null {
+    const c = this.contract();
+    if (!c || !this.priceChanged || !this.priceValid) return null;
+    const unpaid = [...c.payments].filter(p => !p.paid).sort((a, b) => a.installment_number - b.installment_number);
+    if (!unpaid.length) return null;
+    const fullyPaid = c.payments.filter(p => p.paid).reduce((s, p) => s + Number(p.amount), 0);
+    const target = this.newUnitPrice - fullyPaid;
+    const oldSum = unpaid.reduce((s, p) => s + Number(p.amount), 0);
+    let allocated = 0;
+    const rows = unpaid.map((p, i) => {
+      const last = i === unpaid.length - 1;
+      const newAmount = last ? target - allocated
+        : oldSum > 0 ? Math.round(Number(p.amount) * target / oldSum) : Math.round(target / unpaid.length);
+      allocated += newAmount;
+      return { p, newAmount };
+    });
+    // لا يجوز أن تقل أي دفعة عن المسدد منها جزئياً
+    return rows.every(r => r.newAmount >= PU.paidAmountOf(r.p)) ? rows : null;
+  }
+
   async saveEdit() {
     const c = this.contract();
-    if (!c || !this.auth.canManagePayments) return;
+    if (!c || !this.auth.canManagePayments || !this.priceValid) return;
     this.saving = true;
     const newFields = { ...(c.fields ?? {}), unit_code: this.editUnitCode, email: this.editEmail.trim(), phone: this.editPhone.trim() };
     const dateChanged = this.editContractDate && this.editContractDate !== c.contract_date;
+    const amountChanges = this.priceChanged && this.redistribute
+      ? (this.redistributionPreview ?? []).filter(r => r.newAmount !== Number(r.p.amount))
+      : [];
 
-    const [ok, updatedPayments] = await Promise.all([
-      this.supa.updateContract(c.id, { client_name: this.editName, contract_date: this.editContractDate, fields: newFields }),
+    const [ok, updatedPayments, amountsOk] = await Promise.all([
+      this.supa.updateContract(c.id, { client_name: this.editName, contract_date: this.editContractDate, unit_price: this.newUnitPrice, fields: newFields }),
       dateChanged ? this.supa.recalcPaymentDates(c.payments, this.editContractDate) : Promise.resolve(null),
+      Promise.all(amountChanges.map(r => this.supa.updatePayment(r.p.id, { amount: r.newAmount }))).then(rs => rs.every(Boolean)),
     ]);
 
     if (ok) {
+      const newAmounts = new Map(amountChanges.map(r => [r.p.id, r.newAmount]));
       this.contract.set({
         ...c,
         client_name: this.editName,
         contract_date: this.editContractDate,
+        unit_price: this.newUnitPrice,
         fields: newFields,
-        payments: updatedPayments ?? c.payments,
+        payments: (updatedPayments ?? c.payments).map(p => newAmounts.has(p.id) ? { ...p, amount: newAmounts.get(p.id)! } : p),
       });
       if (dateChanged) this.toast.success(this.transloco.translate('detail.updatedToast'), this.transloco.translate('detail.datesRecalculated'));
+      if (amountChanges.length) this.toast.success(this.transloco.translate('detail.updatedToast'), this.transloco.translate('profile.amountsRedistributed'));
     }
+    if (!ok || !amountsOk) this.toast.error(this.transloco.translate('detail.genericError'), this.transloco.translate('detail.changeNotSavedRetry'));
     this.editOpen = false;
     this.saving = false;
   }

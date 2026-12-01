@@ -404,8 +404,8 @@ export class SupabaseService {
     return !error;
   }
 
-  /** Update client_name, contract_date and/or fields of a contract */
-  async updateContract(id: string, updates: { client_name?: string; contract_date?: string; fields?: Record<string, string> }): Promise<boolean> {
+  /** Update client_name, contract_date, unit_price and/or fields of a contract */
+  async updateContract(id: string, updates: { client_name?: string; contract_date?: string; unit_price?: number; fields?: Record<string, string> }): Promise<boolean> {
     const { error } = await this.db.from('contracts').update(updates).eq('id', id);
     return !error;
   }

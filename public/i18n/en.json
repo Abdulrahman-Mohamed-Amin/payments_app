@@ -437,6 +437,12 @@
     "willBeFullyPaid": "This installment will be marked fully paid",
     "receiptsHistory": "Amounts received",
     "openingBalance": "Previously paid",
-    "correction": "Correction"
+    "correction": "Correction",
+    "priceDiff": "Price difference",
+    "redistribute": "Spread the difference over unpaid installments",
+    "noRedistributeHint": "Installments stay as they are; the difference shows in the contract remaining",
+    "cannotRedistribute": "All installments are paid or already paid beyond the new amounts — the price will update and the difference shows in the contract remaining",
+    "priceBelowPaid": "Unit price cannot be below what was already paid ({{paid}} SAR)",
+    "amountsRedistributed": "Price difference spread over unpaid installments"
   }
 }
