@@ -10,9 +10,8 @@
 
   <!-- ===================== SIDEBAR ===================== -->
   <aside
-    class="fixed inset-y-0 start-0 z-40 w-64 flex flex-col bg-white border-e border-line px-4 py-6 overflow-y-auto transition-transform duration-300 ease-out lg:translate-x-0"
-    [class.translate-x-0]="sidebarOpen"
-    [class.translate-x-full]="!sidebarOpen"
+    class="fixed inset-y-0 start-0 z-40 w-64 flex flex-col bg-white border-e border-line px-4 py-6 overflow-y-auto transition-transform duration-300 ease-out lg:!translate-x-0"
+    [ngClass]="sidebarOpen ? 'translate-x-0' : 'rtl:translate-x-full ltr:-translate-x-full'"
   >
     <!-- Close button (mobile only) -->
     <button
