@@ -675,3 +675,46 @@
     </div>
   </div>
 }
+
+<!-- ═══ Statement preview ═══ -->
+@if (statementPreview; as sp) {
+  <div class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 anim-fade" (click)="closeStatementPreview()">
+    <div class="absolute inset-0 bg-ink/40 backdrop-blur-sm"></div>
+    <div class="relative z-10 w-full max-w-2xl h-[92vh] flex flex-col rounded-2xl bg-white shadow-pop anim-pop overflow-hidden" (click)="$event.stopPropagation()">
+      <!-- Header -->
+      <div class="flex items-start justify-between gap-3 px-5 py-4 border-b border-line">
+        <div class="min-w-0">
+          <h3 class="font-bold text-ink text-lg">{{ 'profile.statementPreview' | transloco }}</h3>
+          <p class="text-xs text-ink-muted mt-1 truncate">
+            <span class="font-semibold">{{ 'profile.to' | transloco }}:</span> <span dir="ltr">{{ sp.to }}</span>
+          </p>
+          <p class="text-xs text-ink-muted truncate"><span class="font-semibold">{{ 'profile.subject' | transloco }}:</span> {{ sp.subject }}</p>
+        </div>
+        <button type="button" (click)="closeStatementPreview()" [disabled]="confirmingStatement" [attr.aria-label]="'common.cancel' | transloco"
+          class="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-muted hover:bg-canvas transition cursor-pointer disabled:opacity-50">
+          <app-icon name="close" />
+        </button>
+      </div>
+
+      <!-- Email exactly as the client will receive it -->
+      <iframe [srcdoc]="sp.html" sandbox="" class="flex-1 w-full bg-canvas border-0" [title]="'profile.statementPreview' | transloco"></iframe>
+
+      <!-- Actions -->
+      <div class="flex gap-3 px-5 py-4 border-t border-line">
+        <button type="button" (click)="confirmSendStatement()" [disabled]="confirmingStatement"
+          class="flex-1 flex items-center justify-center gap-2 rounded-xl bg-brand py-2.5 text-sm font-semibold text-white hover:bg-brand-600 transition disabled:opacity-60 cursor-pointer">
+          @if (confirmingStatement) {
+            <span class="h-4 w-4 rounded-full border-2 border-white border-t-transparent animate-spin"></span>
+            {{ 'profile.sending' | transloco }}
+          } @else {
+            <app-icon name="mail" cls="h-4 w-4" /> {{ 'profile.sendNow' | transloco }}
+          }
+        </button>
+        <button type="button" (click)="closeStatementPreview()" [disabled]="confirmingStatement"
+          class="flex-1 rounded-xl border border-line py-2.5 text-sm font-semibold text-ink-muted hover:bg-canvas transition cursor-pointer disabled:opacity-60">
+          {{ 'common.cancel' | transloco }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

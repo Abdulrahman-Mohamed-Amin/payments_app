@@ -53,7 +53,8 @@ const footerHtml = `
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
-  const { contract_id } = await req.json();
+  // preview: true → يرجّع الإيميل (المستلم + العنوان + HTML) للمعاينة بدون إرسال
+  const { contract_id, preview } = await req.json();
   if (!contract_id)
     return new Response(JSON.stringify({ error: 'contract_id مطلوب' }), { status: 400, headers: corsHeaders });
 
@@ -173,6 +174,12 @@ Deno.serve(async (req) => {
   </div>
 </div>
 </body></html>`;
+
+  if (preview) {
+    return new Response(JSON.stringify({ preview: true, to: email, subject, html }), {
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200,
+    });
+  }
 
   const resendKey = Deno.env.get('resend_api_key') ?? Deno.env.get('RESEND_API_KEY') ?? '';
   const res = await fetch('https://api.resend.com/emails', {

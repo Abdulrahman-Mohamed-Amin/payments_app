@@ -2,6 +2,7 @@ import { Component, inject, OnInit, OnDestroy, signal, computed } from '@angular
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Subscription } from 'rxjs';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -24,6 +25,7 @@ export class ClientProfileComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private toast = inject(ToastService);
+  private sanitizer = inject(DomSanitizer);
   readonly auth = inject(AuthService);
   private paramSub?: Subscription;
   private realtimeChannel?: RealtimeChannel;
@@ -533,8 +535,20 @@ export class ClientProfileComponent implements OnInit, OnDestroy {
     }
   }
 
-  sendingStatement = false;
+  // ── Account statement: preview first, then send ─────────────────────────────
+  sendingStatement = false;   // loading the preview
+  statementPreview: { to: string; subject: string; html: SafeHtml } | null = null;
+  confirmingStatement = false; // sending after preview
 
+  private callStatement(body: Record<string, unknown>) {
+    return fetch(`https://efwfihirfxwncerdsemi.supabase.co/functions/v1/send-statement`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(r => r.json());
+  }
+
+  /** يفتح معاينة كشف الحساب كما سيصل للعميل — بدون إرسال */
   async sendStatement() {
     const c = this.contract();
     if (!c || this.sendingStatement) return;
@@ -544,21 +558,37 @@ export class ClientProfileComponent implements OnInit, OnDestroy {
     }
     this.sendingStatement = true;
     try {
-      const res = await fetch(
-        `https://efwfihirfxwncerdsemi.supabase.co/functions/v1/send-statement`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contract_id: c.id }),
-        }
-      );
-      const result = await res.json();
-      if (result.sent) this.toast.success(this.transloco.translate('detail.statementSentToast'), c.client_name);
-      else this.toast.error(this.transloco.translate('detail.statementFailed'));
+      const result = await this.callStatement({ contract_id: c.id, preview: true });
+      if (result.preview && result.html) {
+        // HTML صادر من Edge Function الخاصة بنا، ويُعرض داخل iframe معزول (sandbox)
+        this.statementPreview = { to: result.to, subject: result.subject, html: this.sanitizer.bypassSecurityTrustHtml(result.html) };
+      } else {
+        this.toast.error(this.transloco.translate('detail.statementFailed'));
+      }
     } catch {
       this.toast.error(this.transloco.translate('detail.statementFailed'));
     }
     this.sendingStatement = false;
+  }
+
+  closeStatementPreview() { if (!this.confirmingStatement) this.statementPreview = null; }
+
+  async confirmSendStatement() {
+    const c = this.contract();
+    if (!c || !this.statementPreview || this.confirmingStatement) return;
+    this.confirmingStatement = true;
+    try {
+      const result = await this.callStatement({ contract_id: c.id });
+      if (result.sent) {
+        this.toast.success(this.transloco.translate('detail.statementSentToast'), c.client_name);
+        this.statementPreview = null;
+      } else {
+        this.toast.error(this.transloco.translate('detail.statementFailed'));
+      }
+    } catch {
+      this.toast.error(this.transloco.translate('detail.statementFailed'));
+    }
+    this.confirmingStatement = false;
   }
 
   openWhatsApp() {

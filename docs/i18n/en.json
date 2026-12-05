@@ -443,6 +443,11 @@
     "noRedistributeHint": "Installments stay as they are; the difference shows in the contract remaining",
     "cannotRedistribute": "All installments are paid or already paid beyond the new amounts — the price will update and the difference shows in the contract remaining",
     "priceBelowPaid": "Unit price cannot be below what was already paid ({{paid}} SAR)",
-    "amountsRedistributed": "Price difference spread over unpaid installments"
+    "amountsRedistributed": "Price difference spread over unpaid installments",
+    "statementPreview": "Statement preview",
+    "to": "To",
+    "subject": "Subject",
+    "sendNow": "Send",
+    "sending": "Sending..."
   }
 }
